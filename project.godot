@@ -1,0 +1,35 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Demiurge"
+config/description="A god-game about brains in vats. You author a world; its inhabitants try to notice they're inside one."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.5")
+boot_splash/bg_color=Color(0.03, 0.03, 0.05, 1)
+
+[autoload]
+
+Settings="*res://scripts/settings.gd"
+Operator="*res://scripts/operator.gd"
+WorldEngine="*res://scripts/world_engine.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+environment/defaults/default_clear_color=Color(0.03, 0.03, 0.05, 1)
+textures/vram_compression/import_etc2_astc=true
