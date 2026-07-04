@@ -1,0 +1,194 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{caption}
+
+\definecolor{codeblue}{HTML}{2060A0}
+\hypersetup{colorlinks=true, linkcolor=codeblue, citecolor=codeblue, urlcolor=codeblue}
+
+\title{\textbf{Demiurge}\\[4pt] \large A God-Game About Simulated Reality \\[2pt] \normalsize Design Documentation --- Architecture, Epistemics, and Roadmap}
+\author{Vito Ciciretti}
+\date{July 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Concept}
+
+Demiurge is a god-game built in Godot~4.5. The player authors a small world and
+its inhabitants; the drama is whether the colony can \emph{notice it is inside a
+simulation}. At any point the player may \textbf{descend} and become one of the
+inhabitants themselves --- at which point a machine (an LLM, or a scripted
+fallback) takes over as the operator of the reality the player now lives inside.
+
+The game ships two modes today:
+
+\begin{itemize}[nosep]
+  \item \textbf{God mode} --- the player holds the edit token and can pull seams
+    (glitches, law changes, edge reveals) to test whether the colony wakes up.
+  \item \textbf{Incarnate mode} (\texttt{D} to descend) --- the token passes to
+    an LLM operator, who narrates, deflects, and occasionally bends the world
+    around the player's own body.
+\end{itemize}
+
+\section{The Core Idea}
+
+God, inhabitant, and a nested simulation are treated as \textbf{the same object}
+at different privilege levels: an observer with a belief state and a set of edit
+rights. The only thing that changes between modes is who holds the \textbf{edit
+token} (the \texttt{Operator} singleton).
+
+\begin{itemize}[nosep]
+  \item \textbf{God mode} --- the player holds the token. \emph{Implemented.}
+  \item \textbf{Incarnate mode} --- the player descends into one agent; the
+    token passes to an LLM, which runs anomalies against \emph{the player}.
+    \emph{Implemented.}
+  \item \textbf{Nested simulations} --- worlds spawn child worlds with a
+    fraction of the parent's compute budget, producing a real
+    P(base reality) meter from the layer stack. \emph{Planned.}
+\end{itemize}
+
+\subsection{Two non-negotiable design invariants}
+
+Every constant and mechanic in the physics layer defends two properties:
+
+\begin{description}[style=nextline]
+  \item[Reproducible] Seeded RNG and a fixed timestep: the same seed always
+    produces the same world. Required for rewind and for the déjà-vu glitch to
+    be coherent.
+  \item[Riggable] Anomalies are injected \emph{on top of} the physics as
+    explicit, loggable events --- that is the mechanical definition of
+    ``pulling a seam.''
+\end{description}
+
+\section{The Two Systems That Carry the Game}
+
+\subsection{Agent epistemics}
+
+Implemented in \texttt{agent.gd} and \texttt{world\_engine.gd::\_update\_minds}.
+Every agent runs dead-reckoning --- ``I will keep drifting straight.'' Reality
+moves the agent instead; the gap between prediction and outcome is
+\textbf{surprise}.
+
+The keystone rule: only surprise that the colony \emph{shares} becomes
+\textbf{suspicion} --- a spike in mean surprise above the learned baseline,
+weighted by each agent's own shock. A private hiccup is noise; a shared anomaly
+is evidence. Suspicion is also \textbf{contagious} between neighbours, so waking
+spreads spatially through the colony. Once suspicion crosses a threshold the
+agent latches into a permanent \texttt{WAKE} state.
+
+This design has a built-in falsifiability check: private, uncorrelated jitter
+(\texttt{NOISE}) must never wake anyone. If raising \texttt{NOISE} ever caused
+agents to wake, the epistemics model would be wrong. That invariant is the whole
+point of the toy.
+
+\subsection{Seams}
+
+The creator's levers. Each seam is an anomaly the colony may or may not detect.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{@{}l l X X@{}}
+\toprule
+\textbf{Seam} & \textbf{Key} & \textbf{Mechanic} & \textbf{Why it's detectable} \\
+\midrule
+Glitch / déjà vu & \texttt{G} & Rewind bodies 150 ticks, leave minds intact & Memory disagrees with the world $\rightarrow$ large correlated surprise \\
+Bend the law & \texttt{L} & Invert \& amplify gravity for $\sim$45 ticks & Sustained correlated surprise; the more physics is broken, the faster the colony wakes \\
+Reveal the edge & \texttt{E} & A hard wall closer than the physics implies & Agents that reach it collide with nothing $\rightarrow$ surprise \\
+Edit memory & click & Wipe one agent's suspicion & Neighbours still remember; contagion re-infects it \\
+Reseed & \texttt{R} & New deterministic world & --- \\
+\bottomrule
+\end{tabularx}
+\caption{The five seams available in God mode.}
+\end{table}
+
+\section{Architecture}
+
+\begin{verbatim}
+Operator     (autoload)  who holds the edit token; the reality-edit log
+WorldEngine  (autoload)  deterministic tick loop, physics, epistemics,
+                         seams, rewind history
+GodView      (main.tscn) renders the colony by doubt, draws the "tears",
+                         seam hotkeys
+\end{verbatim}
+
+\textbf{Incarnate mode} (\texttt{D} to descend): \texttt{Operator.holder} passes
+to \texttt{MACHINE}; the camera dives onto the chosen body, arrow keys steer it,
+and a dialogue box opens. An LLM (\texttt{llm\_client.gd}, configured via
+\texttt{Settings}) plays the operator, receiving world state each turn and
+replying with narration plus an action tag ---
+\texttt{ACT: none\textbar glitch\textbar bend\textbar edge} --- which fires the
+corresponding real seam. With no API key configured, a scripted operator
+(\texttt{incarnate\_ui.\_scripted}) takes over instead, so the game is fully
+playable offline. Pressing \texttt{Esc} or \texttt{D} again surfaces the player
+and replays \texttt{Operator.edit\_log} --- a record of what was done to them
+while they were under.
+
+\section{How to Play (God Mode)}
+
+A colony of 90 inhabitants roams, clusters, and stops to talk under a day/night
+sky, on a calendar running from creation at \texttt{00.00.0000} at a
+player-controlled speed.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Key} & \textbf{Action} \\
+\midrule
+\texttt{Space} & Pause / resume \\
+\texttt{[} \texttt{]} & Slower / faster ($0.5\times \to 100\times$) \\
+\texttt{D} & Descend into the nearest body --- become an inhabitant \\
+\texttt{G} & Glitch --- rewind everyone 150 ticks (déjà vu) \\
+\texttt{L} & Bend the law --- invert gravity briefly \\
+\texttt{E} & Reveal the edge --- a wall closer than the world should allow \\
+click & Wipe a memory --- zero one inhabitant's suspicion \\
+\texttt{R} & Reseed the world \\
+\bottomrule
+\end{tabularx}
+\caption{God-mode controls.}
+\end{table}
+
+Inhabitants shift from blue to red as they suspect, and gain a white ring when
+they wake. Red threads (``tears'') mark the gap between what an inhabitant
+predicted and where reality actually put it.
+
+\section{Status \& Roadmap}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Done.} Substrate, deterministic tick loop, rewind history.
+  \item \textbf{Done.} Agents with shared-surprise epistemics and contagion.
+  \item \textbf{Done.} Seams and the God-mode HUD --- playable from this step
+    onward.
+  \item \textbf{Done.} Incarnate mode (the Switch/Descend), described above.
+  \item \textbf{Planned.} Nesting --- an agent spawns a child world with a
+    fraction of the parent's compute budget.
+\end{enumerate}
+
+Since step 3, the following were added: boid-style social motion and
+conversations (gossip spreads doubt), a world calendar with pausable
+fractional-to-100$\times$ playback, and a day/night lighting wash.
+
+\subsection{Tuning notes}
+
+Constants live at the top of \texttt{world\_engine.gd}. To make the colony
+harder to wake, lower \texttt{K\_GAIN} or raise \texttt{SUSPICION\_DECAY}
+toward~1.0. To make doubt spread faster, raise \texttt{K\_CONTAGION} or
+\texttt{CONTAGION\_R}.
+
+\section{License}
+
+Demiurge is released under the MIT License. See \texttt{LICENSE} in the
+repository root.
+
+\end{document}
